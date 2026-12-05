@@ -24,6 +24,7 @@ const server = http.createServer((req, res) => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH,
     headless: true,
+    slowMo: 100,
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl'],
   });
   try {
@@ -39,12 +40,15 @@ const server = http.createServer((req, res) => {
     await page.waitForSelector('#loading', { state: 'detached' });
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(output, '01-empty.png') });
-    const chooser = page.waitForEvent('filechooser');
+    console.log('Importing fixture');
+    const chooser = page.waitForEvent('filechooser', { timeout: 30000 });
     await page.mouse.click(1265, 30);
     await (await chooser).setFiles(path.resolve(__dirname, '../tests/fixtures/assembly.glb'));
+    console.log('Confirming import');
     await page.getByRole('button', { name: 'Ok', exact: true }).click();
     await page.waitForTimeout(4000);
     await page.screenshot({ path: path.join(output, '02-imported.png') });
+    console.log('Checking camera controls');
     const clip = { x: 450, y: 260, width: 500, height: 360 };
     const cubeBefore = await page.screenshot({ clip });
     await page.mouse.move(1250, 205);
@@ -78,6 +82,53 @@ const server = http.createServer((req, res) => {
     await page.mouse.click(1264, 170);
     await page.waitForTimeout(2500);
     await page.screenshot({ path: path.join(output, '04-orthographic.png') });
+    // Measure the fixture itself: a pan must follow the pointer, rather than
+    // throwing the model off screen when FixedVertical scaling is active.
+    async function modelCenter() {
+      const png = await page.screenshot({ clip: { x: 270, y: 280, width: 900, height: 560 } });
+      return page.evaluate(async base64 => {
+        const blob = await (await fetch(`data:image/png;base64,${base64}`)).blob();
+        const bitmap = await createImageBitmap(blob);
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+        let x = 0, y = 0, count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const [r, g, b] = data.subarray(i, i + 3);
+          if (g > 70 && g > r * 1.12 && g > b * 1.04) {
+            x += (i / 4) % bitmap.width;
+            y += Math.floor(i / 4 / bitmap.width);
+            count++;
+          }
+        }
+        return { x: x / count, y: y / count, count };
+      }, png.toString('base64'));
+    }
+    async function checkPan(button, shift, dx, dy) {
+      console.log(`Checking orthographic pan: ${button}, shift=${shift}`);
+      const before = await modelCenter();
+      assert(before.count > 500, 'Fixture must be visible before panning');
+      await page.mouse.move(730, 480);
+      if (shift) await page.keyboard.down('Shift');
+      await page.mouse.down({ button });
+      await page.mouse.move(730 + dx, 480 + dy, { steps: 20 });
+      // Let input smoothing settle while the pointer is held, before inertia.
+      await page.waitForTimeout(600);
+      const after = await modelCenter();
+      await page.mouse.up({ button });
+      if (shift) await page.keyboard.up('Shift');
+      assert(after.count > 500, 'Orthographic pan must keep the fixture visible');
+      assert(Math.abs(after.x - before.x - dx) < 6, `Pan X must follow pointer: ${after.x - before.x} vs ${dx}`);
+      assert(Math.abs(after.y - before.y - dy) < 6, `Pan Y must follow pointer: ${after.y - before.y} vs ${dy}`);
+      console.log(`Pan followed pointer: ${(after.x - before.x).toFixed(1)} × ${(after.y - before.y).toFixed(1)} px`);
+      await page.waitForTimeout(600);
+    }
+    await checkPan('left', true, 80, 40);
+    await page.mouse.wheel(0, 160);
+    await page.waitForTimeout(1000);
+    await checkPan('middle', false, -80, -40);
+    await page.screenshot({ path: path.join(output, '04-orthographic-pan.png') });
     // Expand the scene and assembly, then select the named cube subtree.
     await page.mouse.click(34, 173);
     await page.waitForTimeout(1500);

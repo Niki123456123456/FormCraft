@@ -19,13 +19,13 @@ pub fn camera_input(
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
     mut wheel: MessageReader<MouseWheel>,
-    mut camera: Query<&mut PanOrbitCamera, With<ModelCamera>>,
+    mut camera: Query<(&mut PanOrbitCamera, &Camera, &Projection), With<ModelCamera>>,
     mut dragging: Local<Option<MouseButton>>,
     mut zoom_idle: Local<f32>,
     time: Res<Time>,
     window: Single<&Window, With<PrimaryWindow>>,
 ) {
-    let Ok(mut camera) = camera.single_mut() else {
+    let Ok((mut camera, render_camera, projection)) = camera.single_mut() else {
         return;
     };
     if state.cube_owns_pointer {
@@ -81,7 +81,16 @@ pub fn camera_input(
         }
     }
     if dragging.is_some() {
-        camera.send_screenspace_input(motion.delta);
+        let mut delta = motion.delta;
+        if matches!(
+            camera.motion_inputs(),
+            Some(inputs::MotionInputs::PanZoom { .. })
+        ) && let Projection::Orthographic(ortho) = projection
+            && let Some(viewport_size) = render_camera.logical_viewport_size()
+        {
+            delta *= orthographic_pan_input_scale(ortho, viewport_size);
+        }
+        camera.send_screenspace_input(delta);
     }
     if pointer_in_viewport && zoom != 0.0 {
         *zoom_idle = 0.2;
@@ -96,6 +105,13 @@ pub fn camera_input(
     if dragging.is_none() && *zoom_idle == 0.0 {
         camera.end_move();
     }
+}
+
+// Bevy's controller multiplies orthographic pan input by `ortho.scale`, which
+// assumes WindowSize scaling. Convert our FixedVertical projection's actual
+// world units per viewport pixel to that convention (for smoothing and inertia).
+fn orthographic_pan_input_scale(ortho: &OrthographicProjection, viewport_size: Vec2) -> Vec2 {
+    ortho.area.size() / ortho.scale / viewport_size
 }
 
 pub fn draw_grid(state: Res<Workspace>, mut gizmos: Gizmos) {

@@ -73,4 +73,4 @@ cargo check --locked --target wasm32-unknown-unknown
 cargo test --locked --no-default-features --lib
 ```
 
-A nested GLB fixture is included at `tests/fixtures/assembly.glb` (regenerate with `python3 scripts/generate_fixture.py`). For the optional real-browser smoke test, install Playwright and run `node scripts/browser-smoke.cjs` after building. It checks startup, file picking, orbit, zoom, projection controls, and browser errors, and saves screenshots to `/tmp/formcraft-smoke`. Set `CHROME_PATH` to use an installed Chrome executable.
+A nested GLB fixture is included at `tests/fixtures/assembly.glb` (regenerate with `python3 scripts/generate_fixture.py`). For the optional real-browser smoke test, install Playwright and run `node scripts/browser-smoke.cjs` after building. It checks startup, file picking, orbit, zoom, projection controls, orthographic pan distance before and after zooming, and browser errors, and saves screenshots to `/tmp/formcraft-smoke`. Set `CHROME_PATH` to use an installed Chrome executable.
