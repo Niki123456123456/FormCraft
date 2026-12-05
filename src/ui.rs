@@ -1,5 +1,6 @@
 use crate::{
     import::{self, ImportFiles, ImportQueue, Imports},
+    rendering::ViewRendering,
     viewport::{self, ModelCamera},
 };
 use bevy::{
@@ -27,6 +28,8 @@ const MUTED: Color32 = Color32::from_rgb(143, 154, 172);
 pub struct Workspace {
     pub show_grid: bool,
     pub orthographic: bool,
+    pub rendering: ViewRendering,
+    pub rendering_menu_open: bool,
     pub selected: Option<Entity>,
     pub cube_rect: egui::Rect,
     pub pixels_per_point: f32,
@@ -40,6 +43,8 @@ impl Default for Workspace {
         Self {
             show_grid: true,
             orthographic: false,
+            rendering: ViewRendering::Material,
+            rendering_menu_open: false,
             selected: None,
             cube_rect: egui::Rect::NOTHING,
             pixels_per_point: 1.0,
@@ -313,6 +318,17 @@ pub fn workspace_ui(
                 }
                 ui.separator();
                 ui.toggle_value(&mut state.show_grid, "Grid");
+                ui.separator();
+                let rendering_menu = egui::ComboBox::from_id_salt("view_rendering")
+                    .selected_text(format!("Rendering: {}", state.rendering.label()))
+                    .width(164.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut state.rendering, ViewRendering::Material, "Material");
+                        ui.selectable_value(&mut state.rendering, ViewRendering::Wireframe, "Wireframe");
+                    });
+                state.rendering_menu_open = rendering_menu.inner.is_some();
+                rendering_menu.response
+                    .on_hover_text("Material shading or light wireframe lines with the original material transparency");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Home").clicked() {
                         home = true;
@@ -406,7 +422,7 @@ pub fn workspace_ui(
             ui.label("A 3D inspection workspace built with Bevy and egui.");
             ui.separator();
             egui::Grid::new("help_controls").spacing([24.0, 12.0]).show(ui, |ui| {
-                for (key, action) in [("Left or right drag", "Orbit the view"), ("Shift + drag / middle drag", "Pan the view"), ("Mouse wheel / trackpad scroll", "Zoom in and out"), ("Click cube face / edge / corner", "Snap to a straight or oblique view"), ("Drag the orientation cube", "Rotate the view freely"), ("Perspective / Orthographic", "Switch camera projection"), ("Frame all / Frame selection", "Fit models into the viewport")] {
+                for (key, action) in [("Left or right drag", "Orbit the view"), ("Shift + drag / middle drag", "Pan the view"), ("Mouse wheel / trackpad scroll", "Zoom in and out"), ("Click cube face / edge / corner", "Snap to a straight or oblique view"), ("Drag the orientation cube", "Rotate the view freely"), ("Perspective / Orthographic", "Switch camera projection"), ("Rendering", "Material shading or light wireframe; keeps material transparency"), ("Frame all / Frame selection", "Fit models into the viewport")] {
                     ui.strong(key); ui.label(action); ui.end_row();
                 }
             });

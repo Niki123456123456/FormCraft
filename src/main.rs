@@ -1,4 +1,5 @@
 mod import;
+mod rendering;
 mod ui;
 mod viewport;
 
@@ -57,6 +58,7 @@ fn main() {
                 }),
         )
         .add_plugins((EguiPlugin::default(), DefaultPanOrbitCameraPlugins))
+        .add_plugins(rendering::ViewRenderingPlugin)
         .init_resource::<ui::Workspace>()
         .init_resource::<import::ImportQueue>()
         .init_resource::<import::Imports>()

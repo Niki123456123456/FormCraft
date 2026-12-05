@@ -40,7 +40,8 @@ pub fn camera_input(
         let p = position * window.scale_factor() / state.pixels_per_point;
         let p = bevy_egui::egui::pos2(p.x, p.y);
         state.viewport.contains(p) && !state.cube_rect.contains(p)
-    }) && !state.help;
+    }) && !state.help
+        && !state.rendering_menu_open;
     let zoom: f32 = wheel
         .read()
         .map(|e| {

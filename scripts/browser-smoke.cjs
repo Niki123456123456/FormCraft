@@ -50,6 +50,41 @@ const server = http.createServer((req, res) => {
     await page.screenshot({ path: path.join(output, '02-imported.png') });
     console.log('Checking camera controls');
     const clip = { x: 450, y: 260, width: 500, height: 360 };
+    async function renderingStats(png) {
+      return page.evaluate(async base64 => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+        let green = 0, light = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const [r, g, b] = data.subarray(i, i + 3);
+          if (g > 70 && g > r * 1.12 && g > b * 1.04) green++;
+          if (Math.min(r, g, b) > 160 && Math.max(r, g, b) - Math.min(r, g, b) < 10) light++;
+        }
+        return { green, light };
+      }, png.toString('base64'));
+    }
+    async function setRendering(wireframe) {
+      await page.mouse.click(740, 85);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(output, 'rendering-menu.png') });
+      await page.mouse.click(740, wireframe ? 164 : 125);
+      await page.waitForTimeout(1500);
+    }
+    const materialView = await page.screenshot({ clip });
+    await setRendering(true);
+    const wireView = await page.screenshot({ clip });
+    await page.screenshot({ path: path.join(output, '02-wireframe.png') });
+    const materialStats = await renderingStats(materialView);
+    const wireStats = await renderingStats(wireView);
+    console.log('Rendering stats', { materialStats, wireStats });
+    assert(materialStats.green > 500, 'Material rendering must show the source color');
+    assert(wireStats.green < materialStats.green / 20 && wireStats.light > 100,
+      'Wireframe must replace colored faces with light, uniform lines');
+    await setRendering(false);
+    assert(materialView.equals(await page.screenshot({ clip })), 'Switching back must restore the original material view');
     const cubeBefore = await page.screenshot({ clip });
     await page.mouse.move(1250, 205);
     await page.mouse.down();
@@ -137,6 +172,54 @@ const server = http.createServer((req, res) => {
     await page.mouse.click(120, 250);
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(output, '05-hierarchy.png') });
+    // Re-import the same geometry with a translucent material, at the same
+    // initial framing, to compare line brightness with the opaque wireframe.
+    const fixture = fs.readFileSync(path.resolve(__dirname, '../tests/fixtures/assembly.glb'));
+    const jsonLength = fixture.readUInt32LE(12);
+    const document = JSON.parse(fixture.subarray(20, 20 + jsonLength).toString());
+    document.materials[0].alphaMode = 'BLEND';
+    document.materials[0].pbrMetallicRoughness.baseColorFactor[3] = 0.2;
+    const json = Buffer.from(JSON.stringify(document));
+    const padded = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 32)]);
+    const header = Buffer.from(fixture.subarray(0, 20));
+    const bin = fixture.subarray(20 + jsonLength);
+    header.writeUInt32LE(20 + padded.length + bin.length, 8);
+    header.writeUInt32LE(padded.length, 12);
+    const translucentFixture = path.join(output, 'translucent.glb');
+    fs.writeFileSync(translucentFixture, Buffer.concat([header, padded, bin]));
+    await page.reload();
+    await page.waitForSelector('#formcraft[data-ready]', { timeout: 120000 });
+    await page.waitForTimeout(1500);
+    const translucentChooser = page.waitForEvent('filechooser', { timeout: 30000 });
+    await page.mouse.click(1265, 30);
+    await (await translucentChooser).setFiles(translucentFixture);
+    await page.getByRole('button', { name: 'Ok', exact: true }).click();
+    await page.waitForTimeout(4000);
+    await setRendering(true);
+    const translucentView = await page.screenshot({ clip });
+    await page.screenshot({ path: path.join(output, '06-translucent-wireframe.png') });
+    const brightness = await page.evaluate(async images => {
+      const pixels = await Promise.all(images.map(async base64 => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      }));
+      let opaque = 0, translucent = 0, count = 0;
+      for (let i = 0; i < pixels[0].length; i += 4) {
+        const [r, g, b] = pixels[0].subarray(i, i + 3);
+        if (Math.min(r, g, b) > 160 && Math.max(r, g, b) - Math.min(r, g, b) < 10) {
+          opaque += (r + g + b) / 3;
+          translucent += (pixels[1][i] + pixels[1][i + 1] + pixels[1][i + 2]) / 3;
+          count++;
+        }
+      }
+      return { opaque: opaque / count, translucent: translucent / count };
+    }, [wireView.toString('base64'), translucentView.toString('base64')]);
+    console.log('Wireframe brightness', brightness);
+    assert(brightness.translucent > 45 && brightness.translucent < brightness.opaque * 0.75,
+      'Translucent source materials must produce visible, translucent wireframe lines');
     assert.deepEqual(errors, [], 'Browser must have no JavaScript or engine errors');
     console.log(`Browser smoke passed. Screenshots: ${output}`);
   } finally { await browser.close(); server.close(); }
