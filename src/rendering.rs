@@ -1,10 +1,15 @@
 use crate::ui::Workspace;
 use bevy::{
     asset::embedded_asset,
-    mesh::{Indices, PrimitiveTopology},
-    pbr::{ExtendedMaterial, MaterialExtension},
+    mesh::{
+        Indices, MeshVertexBufferLayoutRef, PrimitiveTopology, morph::MorphWeights,
+        skinning::SkinnedMesh,
+    },
+    pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline},
     prelude::*,
-    render::render_resource::AsBindGroup,
+    render::render_resource::{
+        AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+    },
     shader::ShaderRef,
 };
 use std::collections::BTreeSet;
@@ -40,22 +45,46 @@ impl Plugin for ViewRenderingPlugin {
 type WireMaterial = ExtendedMaterial<StandardMaterial, WireframeTint>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
-struct WireframeTint {}
+struct WireframeTint {
+    #[uniform(100)]
+    color: LinearRgba,
+}
 
 impl MaterialExtension for WireframeTint {
     fn fragment_shader() -> ShaderRef {
         "embedded://formcraft/wireframe.wesl".into()
     }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if matches!(
+            descriptor.primitive.topology,
+            PrimitiveTopology::TriangleList | PrimitiveTopology::TriangleStrip
+        ) && let Some(depth) = &mut descriptor.depth_stencil
+        {
+            // Reverse-Z: push the fill away by its pixel depth slope so the
+            // coplanar edge lines stay continuous, even on oblique surfaces.
+            depth.bias.slope_scale = -1.0;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Component)]
 struct WireframeView {
-    original_mesh: Handle<Mesh>,
     original_material: Handle<StandardMaterial>,
-    wire_mesh: Handle<Mesh>,
-    wire_material: Handle<WireMaterial>,
+    surface_material: Handle<WireMaterial>,
+    edges: Entity,
     active: bool,
 }
+
+// Render helpers stay out of the model hierarchy and mode-switching query.
+#[derive(Component)]
+pub struct WireframeEdges;
 
 #[allow(clippy::type_complexity)]
 fn apply_view_rendering(
@@ -64,32 +93,40 @@ fn apply_view_rendering(
     mut meshes: ResMut<Assets<Mesh>>,
     materials: Res<Assets<StandardMaterial>>,
     mut wire_materials: ResMut<Assets<WireMaterial>>,
-    mut models: Query<(
-        Entity,
-        &mut Mesh3d,
-        Option<&MeshMaterial3d<StandardMaterial>>,
-        Option<&mut WireframeView>,
-    )>,
+    mut models: Query<
+        (
+            Entity,
+            &Mesh3d,
+            Option<&MeshMaterial3d<StandardMaterial>>,
+            Option<&mut WireframeView>,
+            Option<&SkinnedMesh>,
+            Option<&MorphWeights>,
+        ),
+        Without<WireframeEdges>,
+    >,
 ) {
     let wireframe = state.rendering == ViewRendering::Wireframe;
-    for (entity, mut mesh, material, saved) in &mut models {
+    for (entity, mesh, material, saved, skin, morph) in &mut models {
         if let Some(mut saved) = saved {
             if saved.active == wireframe {
                 continue;
             }
             if wireframe {
-                mesh.0 = saved.wire_mesh.clone();
                 commands
                     .entity(entity)
                     .remove::<MeshMaterial3d<StandardMaterial>>()
-                    .insert(MeshMaterial3d(saved.wire_material.clone()));
+                    .insert(MeshMaterial3d(saved.surface_material.clone()));
             } else {
-                mesh.0 = saved.original_mesh.clone();
                 commands
                     .entity(entity)
                     .remove::<MeshMaterial3d<WireMaterial>>()
                     .insert(MeshMaterial3d(saved.original_material.clone()));
             }
+            commands.entity(saved.edges).insert(if wireframe {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
             saved.active = wireframe;
         } else if wireframe {
             let Some(material) = material else { continue };
@@ -98,27 +135,58 @@ fn apply_view_rendering(
                 continue;
             };
             let lines = edge_mesh(source);
+            let surface_depth_bias = match source.primitive_topology() {
+                PrimitiveTopology::TriangleList | PrimitiveTopology::TriangleStrip => -2.0,
+                _ => 0.0,
+            };
             let wire_mesh = meshes.add(lines);
-            let wire_material = wire_materials.add(ExtendedMaterial {
+            let surface_material = wire_materials.add(ExtendedMaterial {
+                base: StandardMaterial {
+                    unlit: true,
+                    // Offset the triangle fill behind the edges. WebGL does
+                    // not allow depth bias on LineList pipelines themselves.
+                    depth_bias: surface_depth_bias,
+                    ..base.clone()
+                },
+                extension: WireframeTint {
+                    color: LinearRgba::new(0.65, 0.65, 0.65, 1.0),
+                },
+            });
+            let edge_material = wire_materials.add(ExtendedMaterial {
                 base: StandardMaterial {
                     unlit: true,
                     cull_mode: None,
+                    depth_bias: 0.0,
                     ..base.clone()
                 },
-                extension: WireframeTint {},
+                extension: WireframeTint {
+                    color: LinearRgba::BLACK,
+                },
             });
+            let mut edges = commands.spawn((
+                WireframeEdges,
+                Mesh3d(wire_mesh),
+                MeshMaterial3d(edge_material),
+                Transform::default(),
+                Visibility::Inherited,
+                ChildOf(entity),
+            ));
+            if let Some(skin) = skin {
+                edges.insert(skin.clone());
+            }
+            if let Some(morph) = morph {
+                edges.insert(morph.clone());
+            }
             let saved = WireframeView {
-                original_mesh: mesh.0.clone(),
                 original_material: material.0.clone(),
-                wire_mesh: wire_mesh.clone(),
-                wire_material: wire_material.clone(),
+                surface_material: surface_material.clone(),
+                edges: edges.id(),
                 active: true,
             };
-            mesh.0 = wire_mesh;
             commands
                 .entity(entity)
                 .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert((MeshMaterial3d(wire_material), saved));
+                .insert((MeshMaterial3d(surface_material), saved));
         }
     }
 }

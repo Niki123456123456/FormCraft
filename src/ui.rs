@@ -99,7 +99,7 @@ pub fn workspace_ui(
         ),
         With<ModelCamera>,
     >,
-    names: Query<(Option<&Name>, Has<Mesh3d>)>,
+    names: Query<(Option<&Name>, Has<Mesh3d>), Without<crate::rendering::WireframeEdges>>,
     children: Query<&Children>,
     meshes: Query<(&Aabb, &GlobalTransform), With<Mesh3d>>,
     mut look: MessageWriter<LookToTrigger>,
@@ -328,7 +328,7 @@ pub fn workspace_ui(
                     });
                 state.rendering_menu_open = rendering_menu.inner.is_some();
                 rendering_menu.response
-                    .on_hover_text("Material shading or light wireframe lines with the original material transparency");
+                    .on_hover_text("Material shading or light gray surfaces with black mesh edges; keeps material transparency");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Home").clicked() {
                         home = true;
@@ -422,7 +422,7 @@ pub fn workspace_ui(
             ui.label("A 3D inspection workspace built with Bevy and egui.");
             ui.separator();
             egui::Grid::new("help_controls").spacing([24.0, 12.0]).show(ui, |ui| {
-                for (key, action) in [("Left or right drag", "Orbit the view"), ("Shift + drag / middle drag", "Pan the view"), ("Mouse wheel / trackpad scroll", "Zoom in and out"), ("Click cube face / edge / corner", "Snap to a straight or oblique view"), ("Drag the orientation cube", "Rotate the view freely"), ("Perspective / Orthographic", "Switch camera projection"), ("Rendering", "Material shading or light wireframe; keeps material transparency"), ("Frame all / Frame selection", "Fit models into the viewport")] {
+                for (key, action) in [("Left or right drag", "Orbit the view"), ("Shift + drag / middle drag", "Pan the view"), ("Mouse wheel / trackpad scroll", "Zoom in and out"), ("Click cube face / edge / corner", "Snap to a straight or oblique view"), ("Drag the orientation cube", "Rotate the view freely"), ("Perspective / Orthographic", "Switch camera projection"), ("Rendering", "Light gray surfaces with black mesh edges; keeps material transparency"), ("Frame all / Frame selection", "Fit models into the viewport")] {
                     ui.strong(key); ui.label(action); ui.end_row();
                 }
             });
@@ -526,7 +526,7 @@ pub fn workspace_ui(
 fn tree(
     ui: &mut Ui,
     entity: Entity,
-    names: &Query<(Option<&Name>, Has<Mesh3d>)>,
+    names: &Query<(Option<&Name>, Has<Mesh3d>), Without<crate::rendering::WireframeEdges>>,
     children: &Query<&Children>,
     selected: &mut Option<Entity>,
     root: bool,
@@ -536,11 +536,17 @@ fn tree(
         ui.label("Hierarchy depth limit reached");
         return;
     }
-    let (name, mesh) = names.get(entity).unwrap_or((None, false));
+    let Ok((name, mesh)) = names.get(entity) else {
+        return;
+    };
     let label = name
         .map(Name::as_str)
         .unwrap_or(if mesh { "Mesh" } else { "Node" });
-    if let Ok(kids) = children.get(entity) {
+    if let Some(kids) = children
+        .get(entity)
+        .ok()
+        .filter(|kids| kids.iter().any(|child| names.contains(child)))
+    {
         egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             ui.make_persistent_id(entity),

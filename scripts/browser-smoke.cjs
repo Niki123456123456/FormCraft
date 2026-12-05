@@ -57,13 +57,14 @@ const server = http.createServer((req, res) => {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(bitmap, 0, 0);
         const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-        let green = 0, light = 0;
+        let green = 0, light = 0, black = 0;
         for (let i = 0; i < data.length; i += 4) {
           const [r, g, b] = data.subarray(i, i + 3);
           if (g > 70 && g > r * 1.12 && g > b * 1.04) green++;
           if (Math.min(r, g, b) > 160 && Math.max(r, g, b) - Math.min(r, g, b) < 10) light++;
+          if (Math.max(r, g, b) < 20) black++;
         }
-        return { green, light };
+        return { green, light, black };
       }, png.toString('base64'));
     }
     async function setRendering(wireframe) {
@@ -81,8 +82,9 @@ const server = http.createServer((req, res) => {
     const wireStats = await renderingStats(wireView);
     console.log('Rendering stats', { materialStats, wireStats });
     assert(materialStats.green > 500, 'Material rendering must show the source color');
-    assert(wireStats.green < materialStats.green / 20 && wireStats.light > 100,
-      'Wireframe must replace colored faces with light, uniform lines');
+    assert(wireStats.green < materialStats.green / 20 && wireStats.light > materialStats.green * 0.9,
+      'Opaque materials must keep solid light gray faces in wireframe mode');
+    assert(wireStats.black > 200, 'Wireframe must show black mesh edges over the gray faces');
     await setRendering(false);
     assert(materialView.equals(await page.screenshot({ clip })), 'Switching back must restore the original material view');
     const cubeBefore = await page.screenshot({ clip });
@@ -145,6 +147,8 @@ const server = http.createServer((req, res) => {
       const before = await modelCenter();
       assert(before.count > 500, 'Fixture must be visible before panning');
       await page.mouse.move(730, 480);
+      // Discard the synthetic jump from the toolbar before starting a drag.
+      await page.waitForTimeout(300);
       if (shift) await page.keyboard.down('Shift');
       await page.mouse.down({ button });
       await page.mouse.move(730 + dx, 480 + dy, { steps: 20 });
@@ -173,7 +177,7 @@ const server = http.createServer((req, res) => {
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(output, '05-hierarchy.png') });
     // Re-import the same geometry with a translucent material, at the same
-    // initial framing, to compare line brightness with the opaque wireframe.
+    // initial framing, to compare surface opacity with the opaque wireframe.
     const fixture = fs.readFileSync(path.resolve(__dirname, '../tests/fixtures/assembly.glb'));
     const jsonLength = fixture.readUInt32LE(12);
     const document = JSON.parse(fixture.subarray(20, 20 + jsonLength).toString());
@@ -219,7 +223,7 @@ const server = http.createServer((req, res) => {
     }, [wireView.toString('base64'), translucentView.toString('base64')]);
     console.log('Wireframe brightness', brightness);
     assert(brightness.translucent > 45 && brightness.translucent < brightness.opaque * 0.75,
-      'Translucent source materials must produce visible, translucent wireframe lines');
+      'Only translucent source materials must produce translucent gray surfaces');
     assert.deepEqual(errors, [], 'Browser must have no JavaScript or engine errors');
     console.log(`Browser smoke passed. Screenshots: ${output}`);
   } finally { await browser.close(); server.close(); }

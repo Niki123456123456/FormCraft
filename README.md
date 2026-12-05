@@ -24,7 +24,7 @@ You can also run `cargo run` for a native window. Linux builds need X11 developm
 | Pan | Shift + left drag, or middle mouse drag |
 | Zoom | Mouse wheel or trackpad scroll |
 | Change projection | Perspective / Orthographic buttons |
-| Change rendering | Rendering → Material / Wireframe; light wireframe lines preserve material transparency |
+| Change rendering | Rendering → Material / Wireframe; light gray surfaces with black mesh edges |
 | Standard views | Click a face, beveled edge, or beveled corner of the orientation cube |
 | Reset view | Home |
 | Fit models | Frame all, or select a hierarchy node and Frame selection |
@@ -34,7 +34,7 @@ You can also run `cargo run` for a native window. Linux builds need X11 developm
 
 The grid uses Y up, with red X, green Y, and blue Z axes. A grid square is one scene unit. Imported geometry is centered over XZ and grounded on Y=0. Units, materials, textures, transforms, and node names within the model are preserved. Importing another file adds a model; it does not replace existing imports. Files with the same name remain distinct.
 
-Wireframe shows triangle edges in a uniform light color, including edges behind the model. It preserves material opacity and alpha textures. Switch back to Material to restore the original surfaces, colors, and lighting. The rendering choice also applies to models imported afterward.
+Wireframe shows light gray surfaces with black triangle edges. Opaque materials stay solid and hide edges behind the model; transparent materials and alpha textures retain their original transparency. Switch back to Material to restore the original surfaces, colors, and lighting. The rendering choice also applies to models imported afterward.
 
 The hierarchy shows the default glTF scene, or the first scene when no default is specified, with expandable descendants. Unnamed nodes receive a fallback label. Selecting a node lets you frame that subtree; Remove removes its entire imported model.
 
