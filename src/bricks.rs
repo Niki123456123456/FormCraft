@@ -4,7 +4,10 @@ use crate::{
     viewport::ModelCamera,
 };
 use bevy::{prelude::*, window::PrimaryWindow};
-use formcraft::catalog::Catalog;
+use formcraft::{
+    catalog::Catalog,
+    snapping::{Connections, Pose, Surface},
+};
 use std::sync::{Arc, Mutex};
 
 const BASE: &str = "https://raw.githubusercontent.com/Niki123456123456/BrickLib/main/bricks";
@@ -70,7 +73,11 @@ pub struct Library {
     pub selected: Option<String>,
     request: Option<Download>,
     pub preview: Option<ImportedModel>,
-    target: Option<Vec3>,
+    target: Option<Ray3d>,
+    definitions: Option<(Download, Download)>,
+    connections: Connections,
+    turns: i32,
+    pub snapped: bool,
 }
 
 impl Library {
@@ -85,6 +92,8 @@ impl Library {
         }
         self.error = None;
         self.target = None;
+        self.turns = 0;
+        self.snapped = false;
         self.request = id
             .as_ref()
             .map(|id| Download::start(&format!("3d_models/{id}.glb")));
@@ -102,6 +111,25 @@ pub fn receive(
     files: Res<ImportFiles>,
     server: Res<AssetServer>,
 ) {
+    if let Some((types, rules)) = &library.definitions {
+        let mut types = types.0.lock().unwrap();
+        let mut rules = rules.0.lock().unwrap();
+        if types.is_some() && rules.is_some() {
+            let data = types.take().unwrap().and_then(|t| {
+                rules
+                    .take()
+                    .unwrap()
+                    .and_then(|r| Connections::parse(&t, &r))
+            });
+            drop(types);
+            drop(rules);
+            library.definitions = None;
+            match data {
+                Ok(data) => library.connections = data,
+                Err(error) => warn!("Using bundled BrickLib definitions: {error}"),
+            }
+        }
+    }
     let Some(result) = library.request.as_ref().and_then(Download::take) else {
         return;
     };
@@ -112,6 +140,12 @@ pub fn receive(
             library.preview = Some(imports.load(name, bytes, &files, &server, true)?);
         } else {
             library.catalog = Catalog::parse(&bytes)?;
+            if library.catalog.inline_connectors {
+                library.definitions = Some((
+                    Download::start("stud-types.json"),
+                    Download::start("connections.json"),
+                ));
+            }
         }
         Ok(())
     });
@@ -124,6 +158,9 @@ pub fn receive(
 
 #[derive(Component)]
 pub struct BrickOffset(pub Vec3);
+
+#[derive(Component)]
+pub struct PlacedBrick(pub String);
 
 fn grid_point(ray: Ray3d) -> Option<Vec3> {
     let distance = ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y))?;
@@ -142,6 +179,7 @@ pub fn place(
     camera: Single<(&Camera, &GlobalTransform), With<ModelCamera>>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut roots: Query<(&mut Transform, &mut Visibility, &BrickOffset)>,
+    placed: Query<(&Transform, &PlacedBrick), Without<BrickOffset>>,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
 ) {
@@ -157,30 +195,69 @@ pub fn place(
     let hover = window
         .cursor_position()
         .filter(|p| state.in_viewport(*p, window.scale_factor()))
-        .and_then(|p| camera.0.viewport_to_world(camera.1, p).ok())
-        .and_then(grid_point);
+        .and_then(|p| camera.0.viewport_to_world(camera.1, p).ok());
+    if keys.just_pressed(KeyCode::KeyR) && hover.is_some() {
+        library.turns = (library.turns + 1) % 4;
+    }
     if buttons.just_pressed(MouseButton::Left)
         && !keys.pressed(KeyCode::ShiftLeft)
         && library.target.is_none()
     {
         library.target = hover;
     }
-    let point = library.target.or(hover);
+    let ray = library.target.or(hover);
     let Some(root) = library.preview.as_ref().and_then(|m| m.root) else {
         return;
     };
     let Ok((mut transform, mut visibility, offset)) = roots.get_mut(root) else {
         return;
     };
-    let Some(p) = point else {
+    let Some(ray) = ray else {
+        *visibility = Visibility::Hidden;
+        library.snapped = false;
+        return;
+    };
+    let id = library.selected.as_ref().unwrap();
+    let points = &library.catalog.bricks[id].connectors;
+    let snap = if !points.is_empty()
+        && !keys.pressed(KeyCode::AltLeft)
+        && !keys.pressed(KeyCode::AltRight)
+    {
+        let mut surface = Surface::new(&library.connections);
+        for (root, brick) in &placed {
+            surface.add(
+                Pose {
+                    origin: root.translation,
+                    rotation: root.rotation,
+                },
+                &library.catalog.bricks[&brick.0].connectors,
+            );
+        }
+        surface.snap(ray.origin, *ray.direction, points, -offset.0, library.turns)
+    } else {
+        None
+    };
+    library.snapped = snap.is_some();
+    let Some(pose) = snap.or_else(|| {
+        let rotation = Quat::from_rotation_y(library.turns as f32 * std::f32::consts::FRAC_PI_2);
+        grid_point(ray).map(|p| Pose {
+            origin: p + rotation * offset.0,
+            rotation,
+        })
+    }) else {
+        library.target = None;
         *visibility = Visibility::Hidden;
         return;
     };
-    transform.translation = p + offset.0;
+    transform.translation = pose.origin;
+    transform.rotation = pose.rotation;
     *visibility = Visibility::Inherited;
     if library.target.take().is_some() {
-        commands.entity(root).remove::<BrickOffset>();
+        let id = library.selected.take().unwrap();
+        commands
+            .entity(root)
+            .remove::<BrickOffset>()
+            .insert(PlacedBrick(id));
         imports.models.push(library.preview.take().unwrap());
-        library.selected = None;
     }
 }

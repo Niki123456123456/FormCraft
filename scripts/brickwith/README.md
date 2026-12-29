@@ -29,3 +29,13 @@ python3 scripts/brickwith/cache-ldraw.py
 node scripts/brickwith/export-all.mjs --from-cache
 node scripts/brickwith/verify.mjs
 ```
+
+## Anschlusspunkte
+
+Der Generator verwendet Python mit NumPy, die MPD-Dateien des Exports, beide LDraw-ZIP-Archive in `.cache` und das [ZIP der LDCad Shadow Library](https://github.com/RolandMelkert/LDCadShadowLibrary/archive/9b1131fb1991f8c0bfc072325e4e12f6271aba35.zip). Aus dem FormCraft-Verzeichnis ausführen.
+
+```sh
+python3 scripts/brickwith/connectors.py ../BrickLib/bricks /pfad/zur/shadow.zip /tmp/bricklib-export
+```
+
+Der Befehl erzeugt `/tmp/bricklib-export/catalog.json` und aktualisiert den lokalen Stand in `assets/bricklib/connectors.json`. Prüfe vor dem Übernehmen die Anschlusspunkte neuer Modelle. In BrickLib gehören der erzeugte Katalog sowie `assets/bricklib/stud-types.json` und `assets/bricklib/connections.json` zusammen in den Ordner `bricks`. Die Typdatei enthält den Herkunfts- und Lizenzhinweis zu den Anschlussdaten.

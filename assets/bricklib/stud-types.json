@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "coordinates": "GLB local, Y up. Position is the mating plane centre in 8 mm grid units. Normal points out of the part.",
+  "gridMm": 8,
+  "types": {
+    "stud": {"label":"Solid stud","role":"plug","diameterMm":4.8,"heightMm":1.6},
+    "open_stud": {"label":"Hollow stud","role":"plug","diameterMm":4.8,"heightMm":1.6,"boreMm":3.2},
+    "antistud": {"label":"Stud receiving position","role":"socket","diameterMm":4.8,"minimumDepthMm":1.6},
+    "pin": {"label":"Technic pin","role":"plug","diameterMm":4.8},
+    "friction_pin": {"label":"Technic friction pin","role":"plug","diameterMm":4.8},
+    "pin_hole": {"label":"Technic through hole","role":"socket","diameterMm":4.8}
+  },
+  "attribution": "Connector positions adapted from Roland Melkert and contributors, LDCad Shadow Library, https://github.com/RolandMelkert/LDCadShadowLibrary (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/). Expanded grids and subparts, classified connectors, added geometry-derived anchors and converted coordinates. Adapted connector data distributed under CC BY-SA 4.0."
+}

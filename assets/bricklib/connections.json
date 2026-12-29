@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "alignment": "Coincident positions, opposite outward normals. Degrees of freedom after seating, before external collisions. Friction resists motion.",
+  "multipleContacts": {"translation": [], "rotation": []},
+  "rules": [
+    {"plug":"stud","socket":"antistud","translation":[],"rotation":["axis"],"friction":true,"stepDegrees":90},
+    {"plug":"open_stud","socket":"antistud","translation":[],"rotation":["axis"],"friction":true,"stepDegrees":90},
+    {"plug":"pin","socket":"pin_hole","translation":[],"rotation":["axis"],"friction":false,"stepDegrees":90},
+    {"plug":"friction_pin","socket":"pin_hole","translation":[],"rotation":["axis"],"friction":true,"stepDegrees":90}
+  ]
+}

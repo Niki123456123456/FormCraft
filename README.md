@@ -19,9 +19,17 @@ You can also run `cargo run` for a native window. Linux builds need X11 developm
 
 FormCraft loads the [BrickLib catalogue](https://github.com/Niki123456123456/BrickLib/blob/main/bricks/catalog.json) asynchronously at startup. The right panel searches names, codes and IDs locally. Clear the query to see every entry. Rows marked Unavailable have no published model.
 
-Choose a brick to download its GLB. Move over the grid to preview it, then left-click to place it or press Escape to cancel. Right-drag still orbits during placement. One grid unit equals one 8 mm stud pitch for BrickLib models. Each brick rests on the ground plane. Local GLB imports keep their original scale.
+Choose a brick to download its GLB. Move over the grid to preview it, then left-click to place it or press Escape to cancel. Right-drag still orbits during placement. One grid unit equals one 8 mm stud pitch for BrickLib models. Aim at a free stud to stack a brick. The preview says **Snapped** when it finds a compatible connection. Press **R** for a quarter turn, or hold **Alt** to place directly on the ground grid. Local GLB imports keep their original scale.
 
 The native build uses curl for downloads. Local import still works when the catalogue is offline.
+
+### Connector data
+
+BrickLib supplies `catalog.json`, `stud-types.json` and `connections.json` in its `bricks` directory. Each connector has a type, a contact position in 8 mm units relative to the GLB origin and an outward unit normal. For example, the top face of a standard brick sits 1.2 units above its underside. Attaching aligns the two contact planes, so the stud itself fits inside the receiving brick. The rules describe the rotational and translational freedom of a seated connection. The editor offers quarter turns before placement. It does not simulate joints or mesh collisions.
+
+The catalogue distinguishes `detected`, `none_detected` and `no_model`. A detected list can be partial, especially on unusual shapes. Only studs, open studs, receiving positions and selected Technic pins and holes are covered. Imported GLBs without catalogue metadata remain independent models. For older online catalogues, FormCraft includes a connector snapshot in `assets/bricklib`.
+
+Connector data is adapted from [Roland Melkert and contributors, LDCad Shadow Library](https://github.com/RolandMelkert/LDCadShadowLibrary/tree/9b1131fb1991f8c0bfc072325e4e12f6271aba35) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The converted connector data carries the same licence. The generator expands subparts and grids, transforms their axes to GLB coordinates, and supplements them with measurements of individual models.
 
 ## Controls
 

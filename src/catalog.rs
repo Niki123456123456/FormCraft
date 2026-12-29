@@ -9,6 +9,8 @@ pub struct Brick {
     pub code: String,
     pub status: String,
     #[serde(default)]
+    pub connectors: Vec<crate::snapping::Connector>,
+    #[serde(default)]
     pub price: Option<f64>,
     #[serde(default)]
     pub currency: String,
@@ -21,13 +23,26 @@ pub struct Catalog {
     pub bricks: HashMap<String, Brick>,
     order: Vec<String>,
     pub results: Vec<String>,
+    pub inline_connectors: bool,
 }
 
 impl Catalog {
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let items: Vec<Brick> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         let mut catalog = Self::default();
+        catalog.inline_connectors = items.iter().any(|b| !b.connectors.is_empty());
+        // Older revisions of BrickLib have no connector data yet.
+        let mut fallback: HashMap<String, Vec<crate::snapping::Connector>> =
+            if catalog.inline_connectors {
+                HashMap::new()
+            } else {
+                serde_json::from_slice(include_bytes!("../assets/bricklib/connectors.json"))
+                    .map_err(|e| e.to_string())?
+            };
         for mut brick in items {
+            if let Some(points) = fallback.remove(&brick.id) {
+                brick.connectors = points;
+            }
             let id = brick.id.clone();
             if id.is_empty()
                 || !id

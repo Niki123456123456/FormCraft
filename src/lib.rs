@@ -1,5 +1,6 @@
 //! Validation for self-contained binary glTF imports.
 pub mod catalog;
+pub mod snapping;
 pub fn validate_glb(bytes: &[u8]) -> std::result::Result<(), String> {
     if bytes.len() < 12 || &bytes[..4] != b"glTF" {
         return Err("Choose a binary glTF (.glb) file.".into());

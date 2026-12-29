@@ -445,7 +445,7 @@ pub fn workspace_ui(
             });
             ui.separator();
             ui.label("Import self-contained .glb files with embedded buffers and textures.\nFiles stay on your device. Reloading clears the workspace.");
-            ui.label("Select a brick, then click the grid to place it. Esc cancels placement.");
+            ui.label("Select a brick, then click a stud or the grid. R rotates, Alt bypasses snapping and Esc cancels.");
         });
     }
     if toggle_projection {
@@ -855,7 +855,12 @@ fn brick_panel(
                 library.select(None, commands, files);
             }
         });
-        ui.small("Click the grid to place this brick.");
+        if library.snapped {
+            ui.colored_label(ACCENT, "Snapped · click to attach");
+        } else {
+            ui.small("Click a stud or the grid to place.");
+        }
+        ui.small("R  Rotate    ·    Alt  Grid only");
     } else {
         ui.small("Select a brick, then click the grid.");
     }
