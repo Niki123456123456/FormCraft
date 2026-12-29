@@ -144,7 +144,6 @@ pub fn place(
     mut roots: Query<(&mut Transform, &mut Visibility, &BrickOffset)>,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut gizmos: Gizmos,
 ) {
     if library.selected.is_none() {
         return;
@@ -167,12 +166,6 @@ pub fn place(
         library.target = hover;
     }
     let point = library.target.or(hover);
-    if let Some(p) = point {
-        gizmos.cube(
-            Transform::from_translation(p + Vec3::Y * 0.02).with_scale(Vec3::new(1., 0.04, 1.)),
-            Color::srgb(0.45, 1., 0.69),
-        );
-    }
     let Some(root) = library.preview.as_ref().and_then(|m| m.root) else {
         return;
     };
