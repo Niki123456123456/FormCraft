@@ -88,9 +88,10 @@ const server = http.createServer((req, res) => {
     await setRendering(false);
     assert(materialView.equals(await page.screenshot({ clip })), 'Switching back must restore the original material view');
     const cubeBefore = await page.screenshot({ clip });
-    await page.mouse.move(1250, 205);
+    // The brick browser occupies the rightmost 220 px at this window size.
+    await page.mouse.move(1030, 205);
     await page.mouse.down();
-    await page.mouse.move(1130, 245, { steps: 12 });
+    await page.mouse.move(910, 245, { steps: 12 });
     await page.mouse.up();
     await page.waitForTimeout(600);
     const cubeAfter = await page.screenshot({ clip });
@@ -116,7 +117,7 @@ const server = http.createServer((req, res) => {
     await page.waitForTimeout(1000);
     await page.mouse.click(524, 85);
     await page.waitForTimeout(1000);
-    await page.mouse.click(1264, 170);
+    await page.mouse.click(1044, 170);
     await page.waitForTimeout(2500);
     await page.screenshot({ path: path.join(output, '04-orthographic.png') });
     // Measure the fixture itself: a pan must follow the pointer, rather than

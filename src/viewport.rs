@@ -15,6 +15,7 @@ pub struct ModelCamera;
 // not interrupt it, and a drag started in a panel never moves the camera.
 pub fn camera_input(
     state: Res<Workspace>,
+    library: Res<crate::bricks::Library>,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
@@ -36,12 +37,9 @@ pub fn camera_input(
     }
     // Use this frame's cursor position, so a quick move onto the cube cannot
     // accidentally start a viewport orbit using the previous frame's hover.
-    let pointer_in_viewport = window.cursor_position().is_some_and(|position| {
-        let p = position * window.scale_factor() / state.pixels_per_point;
-        let p = bevy_egui::egui::pos2(p.x, p.y);
-        state.viewport.contains(p) && !state.cube_rect.contains(p)
-    }) && !state.help
-        && !state.rendering_menu_open;
+    let pointer_in_viewport = window
+        .cursor_position()
+        .is_some_and(|p| state.in_viewport(p, window.scale_factor()));
     let zoom: f32 = wheel
         .read()
         .map(|e| {
@@ -62,7 +60,9 @@ pub fn camera_input(
         let pan = buttons.just_pressed(MouseButton::Middle)
             || (buttons.just_pressed(MouseButton::Left) && keys.pressed(KeyCode::ShiftLeft));
         let orbit = buttons.just_pressed(MouseButton::Right)
-            || (buttons.just_pressed(MouseButton::Left) && !keys.pressed(KeyCode::ShiftLeft));
+            || (library.selected.is_none()
+                && buttons.just_pressed(MouseButton::Left)
+                && !keys.pressed(KeyCode::ShiftLeft));
         if pan {
             camera.end_move();
             camera.start_pan(None);
@@ -206,7 +206,7 @@ pub fn frame_bounds(
 
 pub fn settle_imports(
     mut commands: Commands,
-    mut roots: Query<(Entity, &mut Transform), (With<NeedsGrounding>, Without<ModelCamera>)>,
+    mut roots: Query<(Entity, &mut Transform, &NeedsGrounding), Without<ModelCamera>>,
     children: Query<&Children>,
     meshes: Query<(&Aabb, &GlobalTransform), With<Mesh3d>>,
     mut camera: Query<
@@ -215,12 +215,18 @@ pub fn settle_imports(
     >,
     state: Res<Workspace>,
 ) {
-    for (entity, mut root_transform) in &mut roots {
+    for (entity, mut root_transform, grounding) in &mut roots {
         if let Some((min, max)) = bounds(entity, &children, &meshes) {
             // Center on XZ and rest the lowest point on the construction grid.
             let offset = Vec3::new(-(min.x + max.x) * 0.5, -min.y, -(min.z + max.z) * 0.5);
             root_transform.translation += offset;
             commands.entity(entity).remove::<NeedsGrounding>();
+            if grounding.0 {
+                commands
+                    .entity(entity)
+                    .insert(crate::bricks::BrickOffset(offset));
+                continue;
+            }
             if let Ok((mut transform, mut projection, mut controller)) = camera.single_mut() {
                 frame_bounds(
                     min + offset,

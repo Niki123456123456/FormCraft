@@ -27,9 +27,19 @@ pub struct ImportedModel {
     pub root: Option<Entity>,
     pub error: Option<String>,
     pub path: String,
+    brick: bool,
 }
 #[derive(Component)]
-pub struct NeedsGrounding;
+pub struct NeedsGrounding(pub bool);
+
+impl ImportedModel {
+    pub fn remove(self, commands: &mut Commands, files: &ImportFiles) {
+        if let Some(root) = self.root {
+            commands.entity(root).despawn();
+        }
+        files.0.remove_asset(Path::new(&self.path));
+    }
+}
 
 pub fn pick_files(queue: ImportQueue) {
     let future = async move {
@@ -59,12 +69,28 @@ pub fn receive_files(
 ) {
     let incoming = std::mem::take(&mut *queue.0.lock().unwrap());
     for (name, bytes) in incoming {
-        if let Err(error) = validate_glb(&bytes) {
-            imports.error = Some(format!("{name}: {error}"));
-            continue;
+        match imports.load(name.clone(), bytes, &files, &server, false) {
+            Ok(model) => {
+                imports.models.push(model);
+                imports.error = None;
+            }
+            Err(error) => imports.error = Some(format!("{name}: {error}")),
         }
-        let path = format!("model-{}.glb", imports.next_id);
-        imports.next_id += 1;
+    }
+}
+
+impl Imports {
+    pub fn load(
+        &mut self,
+        name: String,
+        bytes: Vec<u8>,
+        files: &ImportFiles,
+        server: &AssetServer,
+        brick: bool,
+    ) -> std::result::Result<ImportedModel, String> {
+        validate_glb(&bytes)?;
+        let path = format!("model-{}.glb", self.next_id);
+        self.next_id += 1;
         files.0.insert_asset(Path::new(&path), bytes);
         let handle = server
             .load_builder()
@@ -73,24 +99,25 @@ pub fn receive_files(
                 settings.load_lights = false;
             })
             .load(format!("import://{path}"));
-        imports.models.push(ImportedModel {
+        Ok(ImportedModel {
+            brick,
             name,
             handle,
             root: None,
             error: None,
             path,
-        });
-        imports.error = None;
+        })
     }
 }
 
 pub fn finish_imports(
     mut commands: Commands,
     mut imports: ResMut<Imports>,
+    mut library: ResMut<crate::bricks::Library>,
     gltfs: Res<Assets<Gltf>>,
     server: Res<AssetServer>,
 ) {
-    for model in &mut imports.models {
+    for model in imports.models.iter_mut().chain(library.preview.iter_mut()) {
         if model.root.is_some() || model.error.is_some() {
             continue;
         }
@@ -117,8 +144,14 @@ pub fn finish_imports(
                         .spawn((
                             Name::new(model.name.clone()),
                             WorldAssetRoot(scene),
-                            Transform::default(),
-                            NeedsGrounding,
+                            // BrickLib stores metres. One 8 mm stud pitch equals one grid unit.
+                            Transform::from_scale(Vec3::splat(if model.brick { 125. } else { 1. })),
+                            if model.brick {
+                                Visibility::Hidden
+                            } else {
+                                Visibility::Inherited
+                            },
+                            NeedsGrounding(model.brick),
                         ))
                         .id(),
                 );

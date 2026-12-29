@@ -1,6 +1,6 @@
 # FormCraft
 
-A browser-based 3D workspace built in Rust with **Bevy 0.20** and **egui**. The first milestone imports and inspects GLB models; mesh creation and editing are future work.
+A browser-based 3D workspace built in Rust with **Bevy 0.20** and **egui**. Browse BrickLib, place bricks on the grid, and inspect local GLB models.
 
 ## Run locally
 
@@ -14,6 +14,14 @@ trunk serve
 Open <http://127.0.0.1:8080>. The checked-in toolchain file installs Rust 1.97.1 and its WASM target. First compilation takes several minutes. A current desktop browser with WebGL 2 enabled is required. No backend or account is needed.
 
 You can also run `cargo run` for a native window. Linux builds need X11 development libraries (`libx11-dev libxkbcommon-dev`).
+
+## BrickLib
+
+FormCraft loads the [BrickLib catalogue](https://github.com/Niki123456123456/BrickLib/blob/main/bricks/catalog.json) asynchronously at startup. The right panel searches names, codes and IDs locally. Clear the query to see every entry. Rows marked Unavailable have no published model.
+
+Choose a brick to download its GLB. Move over the grid to preview it, then left-click to place it or press Escape to cancel. Right-drag still orbits during placement. One grid unit equals one 8 mm stud pitch for BrickLib models. Each brick rests on the ground plane. Local GLB imports keep their original scale.
+
+The native build uses curl for downloads. Local import still works when the catalogue is offline.
 
 ## Controls
 

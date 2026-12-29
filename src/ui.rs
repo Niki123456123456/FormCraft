@@ -56,6 +56,16 @@ impl Default for Workspace {
     }
 }
 impl Workspace {
+    pub fn in_viewport(&self, position: Vec2, scale: f32) -> bool {
+        let p = position * scale / self.pixels_per_point;
+        let p = egui::pos2(p.x, p.y);
+        self.viewport.contains(p)
+            && !self.cube_rect.contains(p)
+            && !self.help
+            && !self.rendering_menu_open
+            && !self.cube_owns_pointer
+    }
+
     pub fn aspect(&self) -> f32 {
         self.viewport.width() / self.viewport.height().max(1.0)
     }
@@ -85,6 +95,7 @@ pub fn workspace_ui(
     mut contexts: EguiContexts,
     mut state: ResMut<Workspace>,
     mut imports: ResMut<Imports>,
+    mut library: ResMut<crate::bricks::Library>,
     queue: Res<ImportQueue>,
     files: Res<ImportFiles>,
     mut commands: Commands,
@@ -223,10 +234,8 @@ pub fn workspace_ui(
                             ui.add_space(8.0);
                             ui.label(RichText::new("Your scene starts here").strong());
                             ui.label(
-                                RichText::new(
-                                    "Import a GLB to explore its\nobjects and hierarchy.",
-                                )
-                                .color(MUTED),
+                                RichText::new("Choose a brick on the right\nor import a GLB.")
+                                    .color(MUTED),
                             );
                             ui.add_space(10.0);
                             if ui.button("Import your first model").clicked() {
@@ -340,6 +349,14 @@ pub fn workspace_ui(
                 });
             });
         });
+    egui::Panel::right("bricks")
+        .default_size(285.0)
+        .min_size(220.0)
+        .max_size(440.0)
+        .resizable(true)
+        .show(&mut ui, |ui| {
+            brick_panel(ui, &mut library, &mut commands, &files)
+        });
     let rect = ui.available_rect_before_wrap();
     state.viewport = rect;
     let cube_rect = egui::Rect::from_min_size(
@@ -390,7 +407,7 @@ pub fn workspace_ui(
         egui::FontId::proportional(12.0),
         MUTED,
     );
-    if imports.models.is_empty() {
+    if imports.models.is_empty() && library.selected.is_none() {
         painter.text(
             rect.center() + egui::vec2(0.0, -36.0),
             egui::Align2::CENTER_CENTER,
@@ -401,7 +418,7 @@ pub fn workspace_ui(
         painter.text(
             rect.center() + egui::vec2(0.0, -7.0),
             egui::Align2::CENTER_CENTER,
-            "Import a GLB model to get started",
+            "Select a brick or import a GLB model",
             egui::FontId::proportional(13.0),
             MUTED,
         );
@@ -428,7 +445,7 @@ pub fn workspace_ui(
             });
             ui.separator();
             ui.label("Import self-contained .glb files with embedded buffers and textures.\nFiles stay on your device. Reloading clears the workspace.");
-            ui.label("This first version is for importing and inspecting models; mesh editing comes later.");
+            ui.label("Select a brick, then click the grid to place it. Esc cancels placement.");
         });
     }
     if toggle_projection {
@@ -494,10 +511,7 @@ pub fn workspace_ui(
     }
     if let Some(index) = remove {
         let model = imports.models.remove(index);
-        if let Some(root) = model.root {
-            commands.entity(root).despawn();
-        }
-        files.0.remove_asset(std::path::Path::new(&model.path));
+        model.remove(&mut commands, &files);
         state.selected = None;
     }
     // Convert egui points into physical pixels; this also follows egui zoom and HiDPI.
@@ -786,4 +800,141 @@ fn orientation_cube(ui: &mut Ui, rotation: Quat) -> CubeInteraction {
         ui.data_mut(|data| data.remove::<bool>(press_id));
     }
     interaction
+}
+
+fn brick_panel(
+    ui: &mut Ui,
+    library: &mut crate::bricks::Library,
+    commands: &mut Commands,
+    files: &ImportFiles,
+) {
+    ui.add_space(10.);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("BRICKS").size(11.).strong().color(MUTED));
+        ui.label(RichText::new(library.catalog.results.len().to_string()).color(ACCENT));
+    });
+    if let Some(message) = &library.error {
+        ui.colored_label(Color32::from_rgb(239, 154, 151), message);
+    }
+    if library.catalog.bricks.is_empty() {
+        if library.error.is_some() {
+            if ui.button("Retry catalogue").clicked() {
+                library.reload();
+            }
+        } else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Loading BrickLib…");
+            });
+        }
+        return;
+    }
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        changed = ui
+            .add_sized(
+                [ui.available_width() - 42., 28.],
+                egui::TextEdit::singleline(&mut library.search).hint_text("Name, code or ID"),
+            )
+            .changed();
+        if ui.small_button("×").on_hover_text("Clear search").clicked() {
+            library.search.clear();
+            changed = true;
+        }
+    });
+    if changed {
+        library.catalog.filter(&library.search);
+    }
+    if let Some(id) = library.selected.clone() {
+        ui.horizontal(|ui| {
+            ui.colored_label(ACCENT, &id);
+            if library.preview.as_ref().and_then(|m| m.root).is_none() {
+                ui.spinner();
+            }
+            if ui.small_button("Cancel  Esc").clicked() {
+                library.select(None, commands, files);
+            }
+        });
+        ui.small("Click the grid to place this brick.");
+    } else {
+        ui.small("Select a brick, then click the grid.");
+    }
+    ui.separator();
+    if library.catalog.results.is_empty() {
+        ui.label("No matching bricks");
+    }
+    let mut choice = None;
+    let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+    if changed {
+        scroll = scroll.vertical_scroll_offset(0.);
+    }
+    ui.spacing_mut().item_spacing.y = 4.;
+    scroll.show_rows(ui, 58., library.catalog.results.len(), |ui, rows| {
+        for row in rows {
+            let id = &library.catalog.results[row];
+            let brick = &library.catalog.bricks[id];
+            let available = brick.status != "failed";
+            let selected = library.selected.as_ref() == Some(id);
+            let sense = if available {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            };
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 58.), sense);
+            let painter = ui.painter_at(rect);
+            let color = if selected {
+                ui.visuals().selection.bg_fill
+            } else if response.hovered() && available {
+                ui.visuals().widgets.hovered.bg_fill
+            } else {
+                ui.visuals().faint_bg_color
+            };
+            painter.rect_filled(rect, 5., color);
+            let top = rect.left_top() + egui::vec2(10., 8.);
+            let detail = if !available {
+                "Unavailable".to_string()
+            } else if let Some(price) = brick.price {
+                format!("{price:.2} {}", brick.currency)
+            } else {
+                String::new()
+            };
+            painter.text(
+                top,
+                egui::Align2::LEFT_TOP,
+                format!("{}   ·   {}", id, brick.code),
+                egui::FontId::proportional(11.),
+                if available { ACCENT } else { MUTED },
+            );
+            painter.text(
+                rect.right_top() + egui::vec2(-9., 8.),
+                egui::Align2::RIGHT_TOP,
+                detail,
+                egui::FontId::proportional(11.),
+                MUTED,
+            );
+            let font = egui::FontId::proportional(13.);
+            let text_color = if available {
+                ui.visuals().strong_text_color()
+            } else {
+                MUTED
+            };
+            let mut job =
+                egui::text::LayoutJob::simple_singleline(brick.name.clone(), font, text_color);
+            job.wrap.max_width = rect.width() - 20.;
+            job.wrap.max_rows = 1;
+            painter.galley(
+                top + egui::vec2(0., 21.),
+                painter.layout_job(job),
+                text_color,
+            );
+            if available && response.clicked() {
+                choice = Some(id.clone());
+            }
+            response.on_hover_text(&brick.name);
+        }
+    });
+    if choice.is_some() {
+        library.select(choice, commands, files);
+    }
 }

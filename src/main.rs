@@ -1,3 +1,4 @@
+mod bricks;
 mod import;
 mod rendering;
 mod ui;
@@ -62,13 +63,16 @@ fn main() {
         .init_resource::<ui::Workspace>()
         .init_resource::<import::ImportQueue>()
         .init_resource::<import::Imports>()
-        .add_systems(Startup, setup)
+        .init_resource::<bricks::Library>()
+        .add_systems(Startup, (setup, bricks::startup))
         .add_systems(
             Update,
             (
                 import::receive_files,
+                bricks::receive,
                 import::finish_imports,
                 viewport::camera_input,
+                bricks::place,
                 viewport::draw_grid,
             )
                 .chain(),
